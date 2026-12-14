@@ -7,11 +7,15 @@ C=$WWW/content
 TMP=$(mktemp -d)
 
 echo "== 1. Copy packages from the ISO"
-mkdir -p /mnt/iso "$WWW"
-mountpoint -q /mnt/iso || mount -o ro /dev/sr0 /mnt/iso
-cp -a /mnt/iso/BaseOS /mnt/iso/AppStream "$WWW"/
-cp /mnt/iso/RPM-GPG-KEY-redhat-release "$WWW"/
-umount /mnt/iso
+if [ -d "$WWW"/BaseOS/repodata ] && [ -d "$WWW"/AppStream/repodata ]; then
+  echo "   already there, skipping (delete $WWW/BaseOS to force a fresh copy)"
+else
+  mkdir -p /mnt/iso "$WWW"
+  mountpoint -q /mnt/iso || mount -o ro /dev/sr0 /mnt/iso
+  cp -a /mnt/iso/BaseOS /mnt/iso/AppStream "$WWW"/
+  cp /mnt/iso/RPM-GPG-KEY-redhat-release "$WWW"/
+  umount /mnt/iso
+fi
 
 echo "== 2. Let node6 install from its own copy"
 cat > /etc/yum.repos.d/local.repo <<EOF
@@ -55,6 +59,12 @@ cat > phpinfo/tasks/main.yml <<'EOF'
   ansible.builtin.dnf:
     name: [httpd, php]
     state: present
+  notify: Restart httpd
+- name: Start php-fpm
+  ansible.builtin.service:
+    name: php-fpm
+    state: started
+    enabled: true
 - name: Start httpd
   ansible.builtin.service:
     name: httpd
@@ -130,11 +140,19 @@ backend webservers
 {% endfor %}
 EOF
 
+cat > phpinfo/handlers/main.yml <<'EOF'
+---
+- name: Restart httpd
+  ansible.builtin.service:
+    name: httpd
+    state: restarted
+EOF
+
 tar czf "$C"/phpinfo.tar.gz phpinfo
 tar czf "$C"/haproxy.tar.gz haproxy
 
 echo "== 6. Practice files"
-printf 'HOST=inventory hostname\nMEMORY=total memory in MB\nBIOS=BIOS version\nDISK_SIZE_VDA=size of disk vda\nDISK_SIZE_VDB=size of disk vdb\n' > "$C"/hwreport.empty
+printf 'HOST=inventory hostname\nMEMORY=total memory in MB\nBIOS=BIOS version\nDISK_SIZE_NVME0N1=size of disk nvme0n1\nDISK_SIZE_NVME0N2=size of disk nvme0n2\n' > "$C"/hwreport.empty
 
 cat > "$C"/user_list.yml <<'EOF'
 users:
