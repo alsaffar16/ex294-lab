@@ -1,0 +1,146 @@
+---
+# Lab check before a practice session.
+# Run from this folder:  ansible-playbook preflight.yml   (not navigator: the
+# controller checks must run on your real machine, not inside a container)
+# Every check runs even if one fails. At the end, "ignored=N" in PLAY RECAP
+# is the number of failed checks on that host. 0 everywhere = ready.
+
+- name: Check the controller
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  vars:
+    repo: http://repo.lab.example.com
+    content_files:
+      - ansible-posix.tar.gz
+      - community-general.tar.gz
+      - redhat-rhel_system_roles.tar.gz
+      - haproxy.tar.gz
+      - phpinfo.tar.gz
+      - hwreport.empty
+      - user_list.yml
+      - salaries.yml
+  tasks:
+    - name: Tools are installed
+      ansible.builtin.shell: command -v {{ item }}
+      loop: [ansible-navigator, podman, ansible-galaxy]
+      changed_when: false
+      ignore_errors: true
+
+    - name: Look for an SSH public key
+      ansible.builtin.stat:
+        path: "{{ lookup('env', 'HOME') }}/.ssh/{{ item }}"
+      loop: [id_ed25519.pub, id_rsa.pub]
+      register: keys
+
+    - name: An SSH public key exists
+      ansible.builtin.assert:
+        that: keys.results | selectattr('stat.exists') | list | length > 0
+        fail_msg: "No ~/.ssh/id_ed25519.pub or id_rsa.pub. Run ssh-keygen."
+        quiet: true
+      ignore_errors: true
+
+    - name: Repo packages are reachable
+      ansible.builtin.uri:
+        url: "{{ repo }}/{{ item }}/repodata/repomd.xml"
+      loop: [BaseOS, AppStream]
+      ignore_errors: true
+
+    - name: Repo content files are reachable
+      ansible.builtin.uri:
+        url: "{{ repo }}/content/{{ item }}"
+        method: HEAD
+      loop: "{{ content_files }}"
+      ignore_errors: true
+
+- name: Check the managed nodes
+  hosts: nodes
+  become: true
+  vars:
+    # What each node should have. These are VMware NVMe names; on KVM use
+    # vdb/vdc, on VirtualBox SATA use sdb/sdc.
+    expected_disks:
+      node1: [nvme0n2]
+      node2: [nvme0n2, nvme0n3]
+      node3: [nvme0n2, nvme0n3]
+      node4: [nvme0n2, nvme0n3]
+      node5: []
+    research_vg_on: [node1, node2, node4]
+  tasks:
+    - name: Become gives root
+      ansible.builtin.command: id -un
+      register: who
+      changed_when: false
+
+    - name: Running as root with sudo
+      ansible.builtin.assert:
+        that: who.stdout == 'root'
+        fail_msg: "become did not give root. Check sudoers for greg."
+        quiet: true
+      ignore_errors: true
+
+    - name: Hostname matches inventory name
+      ansible.builtin.assert:
+        that: ansible_facts['hostname'] == inventory_hostname
+        fail_msg: "Hostname is {{ ansible_facts['hostname'] }}, inventory says {{ inventory_hostname }}"
+        quiet: true
+      ignore_errors: true
+
+    - name: Repo server is reachable from the node
+      ansible.builtin.uri:
+        url: http://repo.lab.example.com/BaseOS/repodata/repomd.xml
+      ignore_errors: true
+
+    - name: Extra disks are attached
+      ansible.builtin.assert:
+        that: ansible_facts['devices'][item] is defined
+        fail_msg: "Disk {{ item }} is missing on {{ inventory_hostname }}"
+        quiet: true
+      loop: "{{ expected_disks[inventory_hostname] | default([]) }}"
+      ignore_errors: true
+
+    - name: VG research exists where it should
+      ansible.builtin.assert:
+        that: ansible_facts['lvm']['vgs']['research'] is defined
+        fail_msg: "VG research is missing on {{ inventory_hostname }}"
+        quiet: true
+      when: inventory_hostname in research_vg_on
+      ignore_errors: true
+
+    - name: VG research is absent where it should be
+      ansible.builtin.assert:
+        that: ansible_facts['lvm']['vgs']['research'] is not defined
+        fail_msg: "VG research should not exist on {{ inventory_hostname }}"
+        quiet: true
+      when: inventory_hostname not in research_vg_on
+      ignore_errors: true
+
+    - name: node2's VG is smaller than 1500 MiB (for the fallback test)
+      ansible.builtin.assert:
+        that: (ansible_facts['lvm']['vgs']['research']['size_g'] | float * 1024) < 1500
+        fail_msg: "VG research on node2 is too big; the 800 MiB fallback won't be tested"
+        quiet: true
+      when:
+        - inventory_hostname == 'node2'
+        - ansible_facts['lvm']['vgs']['research'] is defined
+      ignore_errors: true
+
+    - name: No leftovers from an earlier attempt
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/yum.repos.d/EX294_BASE.repo
+        - /root/hwreport.txt
+        - /etc/myhosts
+        - /webdev
+      register: leftovers
+
+    - name: Node is clean
+      ansible.builtin.assert:
+        that: leftovers.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Found {{ leftovers.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}.
+          Restore the "clean lab" snapshot.
+        quiet: true
+      ignore_errors: true

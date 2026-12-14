@@ -1,0 +1,28 @@
+# Lab maintenance inventory (used by preflight.yml and setup commands).
+# For practice you write your own inventory in ~/ansible.
+
+[dev]
+node1
+
+[test]
+node2
+
+[prod]
+node3
+node4
+
+[balancers]
+node5
+
+[webservers:children]
+prod
+
+[nodes:children]
+dev
+test
+prod
+balancers
+
+# The repo server. Kept out of the exam groups on purpose.
+[repo]
+node6

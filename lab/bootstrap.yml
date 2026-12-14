@@ -1,0 +1,41 @@
+---
+# One-time setup of the exam user on every node: user, SSH key, passwordless sudo.
+# Needs sshpass on the controller. Run from this folder, logging in as root
+# with a password the first time:
+#
+#   ansible-playbook bootstrap.yml -u root -k
+#
+# If root can't log in with a password but greg already exists with sudo:
+#
+#   ansible-playbook bootstrap.yml -u greg -k -K
+
+- name: Prepare the exam user
+  hosts: all
+  vars:
+    exam_user: greg
+    exam_password: redhat
+    pubkey_file: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519.pub"
+  tasks:
+    - name: Create the user
+      ansible.builtin.user:
+        name: "{{ exam_user }}"
+        password: "{{ exam_password | password_hash('sha512') }}"
+        update_password: on_create
+
+    - name: Authorize the controller's key
+      ansible.posix.authorized_key:
+        user: "{{ exam_user }}"
+        key: "{{ lookup('ansible.builtin.file', pubkey_file) }}"
+
+    - name: Passwordless sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ exam_user }}"
+        content: "{{ exam_user }} ALL=(ALL) NOPASSWD: ALL\n"
+        mode: '0440'
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: LVM tools for the storage tasks
+      ansible.builtin.dnf:
+        name: [lvm2, parted]
+        state: present
+      ignore_errors: true   # nodes may have no repo yet; install later if this fails

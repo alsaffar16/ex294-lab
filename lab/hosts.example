@@ -1,0 +1,9 @@
+# Append to /etc/hosts on EVERY VM (controller, node1-node6).
+# Replace the addresses with your own.
+192.168.125.10  control.lab.example.com control
+192.168.125.11  node1.lab.example.com   node1
+192.168.125.12  node2.lab.example.com   node2
+192.168.125.13  node3.lab.example.com   node3
+192.168.125.14  node4.lab.example.com   node4
+192.168.125.15  node5.lab.example.com   node5
+192.168.125.16  node6.lab.example.com   node6 repo.lab.example.com repo
