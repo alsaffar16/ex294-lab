@@ -2,3 +2,4 @@
 *.retry
 *-artifact-*.json
 .vault_pass*
+kickstart/out/

@@ -15,6 +15,9 @@ lab/
   hosts.example     /etc/hosts lines for every VM
   bootstrap.yml     one-time: exam user, SSH key, passwordless sudo on all nodes
   preflight.yml     checks the whole lab is ready before practising
+kickstart/
+  lab.conf          your network, password and key settings
+  make-ks.sh        makes an unattended-install kickstart + ISO for every VM
 repo-server/
   build-repo.sh     turns node6 into repo.lab.example.com in one run
 ```
@@ -34,6 +37,32 @@ repo-server/
 node2's VG is deliberately under 1500 MiB, and node3/node5 deliberately have no `research` VG, so every branch of the logical-volume task gets tested.
 
 **Fewer VMs?** Four is the minimum: control, node1 (`dev`), node2 (`test` + `balancers`), node3 (`prod`). You lose the load balancer alternating between two backends and a real `serial: 1` rolling update. Don't put `dev` and `test` on one node, or a balancer on a web server (both want port 80).
+
+## Fast path: automated install
+
+Instead of installing and cloning VMs by hand (steps 1 and 2 below), let the RHEL installer build each VM by itself. On any Linux machine:
+
+```bash
+cd kickstart
+cp ../lab/hosts.example ../lab/hosts      # put your real IPs in ../lab/hosts
+vim lab.conf                              # HOSTS_FILE=../lab/hosts, gateway, DNS, password
+sudo dnf install -y xorriso               # or: apt install xorriso
+./make-ks.sh
+```
+
+This writes `out/<vm>.ks` and a small `out/<vm>-ks.iso` for control and node1–node6. Each kickstart gives its VM:
+
+- its hostname and static IP
+- every lab host in `/etc/hosts`
+- the exam user with passwordless sudo (and your SSH key, if `SSH_PUBKEY_FILE` is set)
+- a minimal install on the first disk only, so the extra lab disks stay blank
+- extra packages for its role: `ansible-core`, `podman`, `pip` and `git` on control; `httpd` on node6
+
+**For each VM:** create it with the RAM and disks from the table above, attach the **RHEL DVD ISO** as the first CD drive and **that VM's `-ks.iso`** as a second CD drive, then power on. The installer finds the kickstart on the disc labelled `OEMDRV` and installs without any input, then reboots.
+
+**No second CD drive?** Serve the files from any machine (`cd out && python3 -m http.server 8000`), and at the installer's boot menu press `e` (UEFI) or `Tab` (BIOS) and add `inst.ks=http://<that-machine-ip>:8000/node1.ks` to the kernel line.
+
+After all VMs are installed, continue at step 2 (from `pip3 install --user ansible-navigator`; skip `bootstrap.yml` if you set `SSH_PUBKEY_FILE`), then steps 3–6.
 
 ## Build it
 
