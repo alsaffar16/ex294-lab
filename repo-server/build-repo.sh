@@ -39,7 +39,7 @@ mkdir -p "$C"
 
 echo "== 4. Collections"
 ( cd /usr/share/ansible/collections/ansible_collections/redhat/rhel_system_roles \
-  && tar czf "$C"/redhat-rhel_system_roles.tar.gz . )
+  && tar czf "$C"/redhat-rhel_system_roles.tar.gz * )   # "*", not ".": galaxy needs MANIFEST.json at the top, not ./MANIFEST.json
 if ansible-galaxy collection download ansible.posix community.general -p "$TMP"/coll; then
   cp "$TMP"/coll/ansible-posix-*.tar.gz     "$C"/ansible-posix.tar.gz
   cp "$TMP"/coll/community-general-*.tar.gz "$C"/community-general.tar.gz
